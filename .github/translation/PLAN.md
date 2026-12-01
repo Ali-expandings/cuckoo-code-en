@@ -16,7 +16,7 @@ The model translates short texts. It never sees, edits or runs code. Scripts do 
 | 6 | GitHub | typecheck, and upstream's own tests on the original and the English tree | no new failure except tests that expect Chinese wording |
 | 7 | GitHub | build Windows x64, macOS arm64, macOS x64 | packages exist |
 | 8 | GitHub | start each app, read its window | it opens and shows no Chinese |
-| 9 | GitHub | commit source to `english`, tag, publish release | all installers present |
+| 9 | GitHub | commit source to `main`, tag, publish release | all installers present |
 | x | GitHub | any failure: open an issue, release nothing | the last good version stays online |
 
 ## 2. Index: what the model's answer must satisfy (checked by code)
@@ -42,7 +42,7 @@ A rejected text goes back with the reason: 40, 12, 4, then 1 at a time, then to 
 ## 4. Setup, once
 1. Create the public repo `cuckoo-code-en` and push this folder.
 2. Add the repository secret `GEMINI_API_KEY` (free key from aistudio.google.com/apikey).
-3. Actions > English release > Run workflow. Tick `dry_run` first to test every build without a key.
+3. Actions > Release > Run workflow. Tick `dry_run` first to test every build without a key.
 4. Run it again without `dry_run`. The first run translates about 5,600 texts and may take more than one day on the free quota.
 
 ## 5. If a human or an agent has to repair something
@@ -52,4 +52,4 @@ Do these in order, change nothing else.
 3. "comparison kept as is" and the feature is broken: add a line to `matchers` or `patches` in `i18n/rules.json`.
 4. "build section changed shape": update `brand()` in `tools/cli.mjs`.
 5. A wrong English wording: edit it in `i18n/memory.json`.
-6. `cd tools && npm ci && node --test test.mjs`, push, run the workflow with `force`.
+6. `cd .github/translation/tools && npm ci && node --test test.mjs`, push, run the workflow with `force`.

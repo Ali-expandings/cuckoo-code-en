@@ -3,7 +3,15 @@
   "include": [
     "src",
     "scripts/build-tool-api.mjs",
-    "templates"
+    "templates",
+    "docs/skills.md",
+    "docs/agents.md",
+    "docs/mcp.md",
+    "docs/rules.md",
+    "docs/plugin-dev.md",
+    "docs/feishu-setup.md",
+    "CONTRIBUTING.md",
+    "Roadmap.md"
   ],
   "skip": [
     "^src/ui/shell\\.html$",
@@ -28,5 +36,29 @@
   "batchChars": 3000,
   "secondsBetweenCalls": 7,
   "maxUntranslated": 0,
-  "keepTerms": []
+  "keepTerms": [],
+  "remove": [
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "DONORS.md",
+    "release-notes",
+    "release.bat",
+    "codecov.yml",
+    ".cuckoo",
+    ".cuckooCode",
+    ".github",
+    ".githooks",
+    "assets/qq-group.jpg",
+    "assets/wechat-group.jpg"
+  ],
+  "keepDocs": [
+    "skills.md",
+    "agents.md",
+    "mcp.md",
+    "rules.md",
+    "plugin-dev.md",
+    "feishu-setup.md",
+    "images"
+  ]
 }

@@ -102,6 +102,24 @@ function brand() {
   if (/wangyongpeng90/.test(JSON.stringify(JSON.parse(fs.readFileSync(f, 'utf8')).build))) die('build section still points to the original repo');
 }
 
+const APP = /^(src|scripts|templates)\//; // texts inside the app must all be translated; documents may lag behind
+/** README of the app: upstream's own English README, our download links, credit on top. */
+function readme() {
+  const src = path.join(root, 'README.en.md');
+  if (!fs.existsSync(src)) { warn('Upstream has no English README any more'); return; }
+  const up = cfg.upstream, me = `${OWNER}/${REPO}`;
+  let t = fs.readFileSync(src, 'utf8');
+  t = t.split('\n').filter((l) => !/codecov|actions\/workflow|^English \||^\[Download the latest release\]/.test(l)).join('\n');
+  t = t.split(up).join(me).replace(/blob\/master/g, 'blob/main').replace('cd cuckoo-code\n', `cd ${REPO}\n`).replace(/\[记忆\]xxx/g, '[Memory]xxx');
+  t = t.replace(/## Build and Release\n[\s\S]*?\n---/, `## Build and Release\n\n- Releases follow the original project: each new version is built for Windows and macOS by GitHub Actions and published to [Releases](https://github.com/${me}/releases)\n- Local builds: \`npm run build:win:local\` or \`npm run build:mac:local\`, output in \`dist/\`\n\n---`);
+  const head = fs.readFileSync(path.join(HOME, 'README.head.md'), 'utf8').replaceAll('%ME%', me).replaceAll('%UP%', up);
+  t = t.replace(/(<\/p>\n)/, `$1\n${head}\n`);
+  t = t.replace(/\n{4,}/g, '\n\n');
+  if (!t.includes(`https://github.com/${up}`)) die('README lost the credit to the original project');
+  t = t.replace(/\n## Acknowledgements\n/, `\n## Acknowledgements\n\n- [wangyongpeng90](https://github.com/wangyongpeng90) and the [Cuckoo Code](https://github.com/${up}) contributors, who made this app\n`).replace(/(made this app\n)\n+- /, '$1- ');
+  fs.writeFileSync(path.join(root, 'README.md'), t);
+}
+
 if (cmd === 'status' || cmd === 'translate') {
   const s = scan(root), pending = pendingOf(s);
   console.log(`Files ${s.files.length} | texts ${s.units.size} | already translated ${s.units.size - pending.length} | new ${pending.length} (${pending.reduce((a, u) => a + u.zh.length, 0)} characters)`);
@@ -114,7 +132,7 @@ if (cmd === 'status' || cmd === 'translate') {
     save();
     if (r.failed.length) fs.writeFileSync(path.join(HOME, 'i18n/failed.json'), JSON.stringify(r.failed, null, 1) + '\n'); else fs.rmSync(path.join(HOME, 'i18n/failed.json'), { force: true });
     if (r.paused) { console.log(`Quota used up. ${r.failed.length} texts left; the next run continues from here.`); process.exit(EXIT_PAUSED); }
-    const left = r.failed.filter((u) => !u.optional).length;
+    const left = r.failed.filter((u) => APP.test(u.meta.file)).length;
     if (left > (cfg.maxUntranslated ?? 0)) die(`${left} texts could not be translated correctly, see i18n/failed.json`);
     if (left) warn(`${left} texts stay Chinese in this build, see i18n/failed.json`);
   }
@@ -137,10 +155,11 @@ if (cmd === 'status' || cmd === 'translate') {
   }
   applyPatches(rules.brandPatches, true);
   brand();
-  fs.rmSync(path.join(root, '.github'), { recursive: true, force: true }); // their workflows must not run here
-  fs.rmSync(path.join(root, '.githooks'), { recursive: true, force: true });
+  readme();
+  for (const f of cfg.remove) if (f !== 'README.md') fs.rmSync(path.join(root, f), { recursive: true, force: true });
+  const docs = path.join(root, 'docs');
+  if (fs.existsSync(docs)) for (const f of fs.readdirSync(docs)) if (!cfg.keepDocs.includes(f)) fs.rmSync(path.join(docs, f), { recursive: true, force: true });
   fs.copyFileSync(path.join(HOME, 'LICENSE'), path.join(root, 'LICENSE')); // upstream ships only the short notice
-  if (fs.existsSync(path.join(root, 'README.en.md'))) { fs.renameSync(path.join(root, 'README.md'), path.join(root, 'README.zh.md')); fs.renameSync(path.join(root, 'README.en.md'), path.join(root, 'README.md')); }
   console.log('applied');
 } else if (cmd === 'verify') {
   const tr = path.resolve(dir2), files = L.listFiles(root, cfg);
@@ -160,7 +179,7 @@ if (cmd === 'status' || cmd === 'translate') {
     }
     left.push(...L.leftovers(f, b));
   }
-  const bad = left.filter((u) => !L.SELECTOR.test(u.text) && !keepText.has(u.text) && !s.matchers.some((m) => m.action === 'keep' && m.value && L.core(m.value).body === u.text));
+  const bad = left.filter((u) => APP.test(u.file) && !L.SELECTOR.test(u.text) && !keepText.has(u.text) && !s.matchers.some((m) => m.action === 'keep' && m.value && L.core(m.value).body === u.text));
   console.log(`Verified ${n} files: only texts changed. Chinese texts left on purpose: ${left.length - bad.length}.`);
   if (bad.length) { bad.slice(0, 20).forEach((u) => console.log(`  ${u.file}:${u.line} ${u.text.slice(0, 80)}`)); if (bad.length > (cfg.maxUntranslated ?? 0)) die(`${bad.length} Chinese texts still visible`); }
 } else if (cmd === 'tests') { // tests <baseline.json> <english.json>: only wording checks may newly fail

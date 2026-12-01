@@ -1,4 +1,4 @@
-name: English release
+name: Release
 
 on:
   schedule:
@@ -42,6 +42,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
       - id: v
         env:
           WANT: ${{ inputs.tag }}
@@ -71,6 +73,8 @@ jobs:
       ready: ${{ steps.tr.outputs.ready }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
       - uses: actions/checkout@v7
         with:
           repository: ${{ env.UPSTREAM }}
@@ -81,9 +85,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-        working-directory: tools
+        working-directory: .github/translation/tools
       - run: node --test test.mjs
-        working-directory: tools
+        working-directory: .github/translation/tools
       - name: Translate new texts
         id: tr
         env:
@@ -97,7 +101,7 @@ jobs:
             echo "CUCKOO_MEMORY=$RUNNER_TEMP/fake.json" >> "$GITHUB_ENV"
             export CUCKOO_MEMORY="$RUNNER_TEMP/fake.json" CUCKOO_MOCK=1
           fi
-          timeout 300m node tools/cli.mjs translate upstream
+          timeout 300m node .github/translation/tools/cli.mjs translate upstream
           code=$?
           if [ $code -eq 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ $code -eq 75 ] || [ $code -eq 124 ]; then echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::Daily free quota used. The next scheduled run continues."; exit 0; fi
@@ -107,7 +111,7 @@ jobs:
         run: |
           git config user.name "Ali Assem"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
-          git add i18n
+          git add .github/translation/i18n
           git diff --cached --quiet && exit 0
           git commit -m "i18n: texts for ${{ needs.check.outputs.tag }}"
           git pull --rebase
@@ -121,8 +125,8 @@ jobs:
           set -euo pipefail
           rm -rf upstream/.git
           cp -R upstream english
-          node tools/cli.mjs apply english
-          node tools/cli.mjs verify upstream english
+          node .github/translation/tools/cli.mjs apply english
+          node .github/translation/tools/cli.mjs verify upstream english
           tar czf english.tgz english
       - uses: actions/upload-artifact@v7
         if: steps.tr.outputs.ready == 'true'
@@ -140,6 +144,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          sparse-checkout: .github
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
@@ -154,7 +159,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-        working-directory: tools
+        working-directory: .github/translation/tools
       - run: tar xzf english.tgz
       - name: Original (baseline)
         working-directory: upstream
@@ -169,7 +174,7 @@ jobs:
           npm run compile
           npm run typecheck
           npx vitest run --reporter=json --outputFile="$RUNNER_TEMP/en.json" > /dev/null 2>&1 || true
-      - run: node tools/cli.mjs tests "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/en.json"
+      - run: node .github/translation/tools/cli.mjs tests "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/en.json"
 
   build:
     needs: [check, translate, test]
@@ -188,6 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          sparse-checkout: .github
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
@@ -207,7 +213,7 @@ jobs:
           npx electron-builder ${{ matrix.args }} --publish never
       - name: Start the app and look for Chinese
         working-directory: english
-        run: node ../tools/smoke.mjs "${{ matrix.exe }}"
+        run: node ../.github/translation/tools/smoke.mjs "${{ matrix.exe }}"
       # both Macs write latest-mac.yml: the arm64 one is kept
       - if: matrix.name == 'mac-x64'
         working-directory: english/dist
@@ -240,6 +246,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main
           fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
@@ -268,33 +275,33 @@ jobs:
           set -euo pipefail
           mkdir dist && cp installers-*/* dist/ && ls -la dist
           test -n "$(ls dist/*.exe)" && test -n "$(ls dist/*arm64.dmg)" && test -n "$(ls dist/*x64.dmg)" && test -f dist/latest.yml && test -f dist/latest-mac.yml
-      - name: Commit the English source (GPL-3.0) to the english branch
+      - name: Commit the app source
         if: env.DRY_RUN != 'true'
         run: |
           set -euo pipefail
           git config user.name "Ali Assem"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
-          tar xzf src/english.tgz -C src
-          if git ls-remote --exit-code origin refs/heads/english > /dev/null; then git worktree add wt origin/english; else git worktree add --detach wt && git -C wt checkout --orphan english-new; fi
-          git -C wt rm -rfq --ignore-unmatch . || true
-          cp -R src/english/. wt/
-          cd wt
+          tar xzf src/english.tgz -C "$RUNNER_TEMP"
+          git worktree add --detach "$RUNNER_TEMP/wt" origin/main
+          cd "$RUNNER_TEMP/wt"
+          git rm -rfq . && git checkout -q HEAD -- .github
+          cp -R "$RUNNER_TEMP/english/." .
           git add -A -f
-          git diff --cached --quiet || git commit -qm "English source of $TAG (upstream $SHA)"
-          git push origin HEAD:refs/heads/english
+          git diff --cached --quiet || git commit -qm "$TAG"
+          git push origin HEAD:refs/heads/main
           if ! git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then git tag "$TAG" && git push origin "refs/tags/$TAG"; fi
       - name: Release
         if: env.DRY_RUN != 'true'
         run: |
           set -euo pipefail
           {
-            echo "English build of [Cuckoo Code $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG). Source: the \`english\` branch, GPL-3.0."
+            echo "English edition of [Cuckoo Code $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG) by wangyongpeng90 and contributors. GPL-3.0."
             echo
             echo "- Windows: \`cuckoo-code-en-win-$TAG.exe\`. Not signed: choose More info, then Run anyway."
             echo "- macOS: the \`arm64\` dmg for Apple chips, \`x64\` for Intel. Not signed: System Settings > Privacy & Security > Open Anyway."
             if [ -s src/report.md ]; then echo; echo "Notes from the build:"; cat src/report.md; fi
           } > notes.md
-          if ! gh release view "$TAG" > /dev/null 2>&1; then gh release create "$TAG" --verify-tag --draft --title "$TAG (English)" --notes-file notes.md; fi
+          if ! gh release view "$TAG" > /dev/null 2>&1; then gh release create "$TAG" --verify-tag --draft --title "Cuckoo Code $TAG" --notes-file notes.md; fi
           gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false --latest --notes-file notes.md
       - name: Free the cache
@@ -312,7 +319,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - run: |
-          T="English build failed: ${{ needs.check.outputs.tag || 'version check' }}"
+          T="Release failed: ${{ needs.check.outputs.tag || 'version check' }}"
           if [ "$DRY_RUN" = true ]; then T="Dry run failed"; fi
           B="Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Nothing was released; the last good version stays online."
           N=$(gh issue list --state open --search "in:title \"$T\"" --json number --jq '.[0].number // empty')
