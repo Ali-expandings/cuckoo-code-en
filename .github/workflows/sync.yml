@@ -1,0 +1,316 @@
+name: English release
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to build (empty = latest release)'
+        default: ''
+      force:
+        description: 'Build even if this version was already released'
+        type: boolean
+        default: false
+      dry_run:
+        description: 'Build everything with fake English, no Gemini key, publish nothing'
+        type: boolean
+        default: false
+
+concurrency:
+  group: english-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM: wangyongpeng90/cuckoo-code
+  DRY_RUN: ${{ inputs.dry_run || false }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      sha: ${{ steps.v.outputs.sha }}
+      build: ${{ steps.v.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          WANT: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          TAG="${WANT:-$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::unexpected tag"; exit 1; }
+          SHA=$(gh api "repos/$UPSTREAM/commits/$TAG" --jq .sha)
+          DONE=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          BUILD=true
+          if [ "$DONE" = false ] && [ "$FORCE" != true ] && [ "$DRY_RUN" != true ]; then BUILD=false; fi
+          echo "Upstream $TAG ($SHA), build: $BUILD"
+          { echo "tag=$TAG"; echo "sha=$SHA"; echo "build=$BUILD"; } >> "$GITHUB_OUTPUT"
+      - name: Keep the schedule alive
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/sync.yml/enable" || true
+
+  # The only job that sees the Gemini key. It never runs upstream code.
+  translate:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: write
+    outputs:
+      ready: ${{ steps.tr.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.check.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+        working-directory: tools
+      - run: node --test test.mjs
+        working-directory: tools
+      - name: Translate new texts
+        id: tr
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REPORT_FILE: ${{ github.workspace }}/report.md
+        run: |
+          set +e
+          touch "$REPORT_FILE"
+          if [ "$DRY_RUN" = true ]; then
+            unset GEMINI_API_KEY
+            echo "CUCKOO_MEMORY=$RUNNER_TEMP/fake.json" >> "$GITHUB_ENV"
+            export CUCKOO_MEMORY="$RUNNER_TEMP/fake.json" CUCKOO_MOCK=1
+          fi
+          timeout 300m node tools/cli.mjs translate upstream
+          code=$?
+          if [ $code -eq 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ $code -eq 75 ] || [ $code -eq 124 ]; then echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::Daily free quota used. The next scheduled run continues."; exit 0; fi
+          exit $code
+      - name: Save translations
+        if: always() && env.DRY_RUN != 'true'
+        run: |
+          git config user.name "Ali Assem"
+          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+          git add i18n
+          git diff --cached --quiet && exit 0
+          git commit -m "i18n: texts for ${{ needs.check.outputs.tag }}"
+          git pull --rebase
+          git push
+      - name: Write English source and prove only texts changed
+        if: steps.tr.outputs.ready == 'true'
+        env:
+          EN_VERSION: ${{ needs.check.outputs.tag }}
+          REPORT_FILE: ${{ github.workspace }}/report.md
+        run: |
+          set -euo pipefail
+          rm -rf upstream/.git
+          cp -R upstream english
+          node tools/cli.mjs apply english
+          node tools/cli.mjs verify upstream english
+          tar czf english.tgz english
+      - uses: actions/upload-artifact@v4
+        if: steps.tr.outputs.ready == 'true'
+        with:
+          name: english-source
+          path: |
+            english.tgz
+            report.md
+          retention-days: 5
+
+  test:
+    needs: [check, translate]
+    if: needs.translate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.check.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: english-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+        working-directory: tools
+      - run: tar xzf english.tgz
+      - name: Original (baseline)
+        working-directory: upstream
+        run: |
+          npm ci --no-audit --no-fund
+          npm run compile
+          npx vitest run --reporter=json --outputFile="$RUNNER_TEMP/base.json" > /dev/null 2>&1 || true
+      - name: English
+        working-directory: english
+        run: |
+          npm ci --no-audit --no-fund
+          npm run compile
+          npm run typecheck
+          npx vitest run --reporter=json --outputFile="$RUNNER_TEMP/en.json" > /dev/null 2>&1 || true
+      - run: node tools/cli.mjs tests "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/en.json"
+
+  build:
+    needs: [check, translate, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: win-x64, args: '--win nsis --x64', exe: 'dist/win-unpacked/Cuckoo-Code-EN.exe' }
+          - { os: macos-latest, name: mac-arm64, args: '--mac dmg --arm64', exe: 'dist/mac-arm64/Cuckoo-Code-EN.app/Contents/MacOS/Cuckoo-Code-EN' }
+          - { os: macos-15-intel, name: mac-x64, args: '--mac dmg --x64', exe: 'dist/mac/Cuckoo-Code-EN.app/Contents/MacOS/Cuckoo-Code-EN' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: english-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: tar xzf english.tgz
+      - working-directory: english
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          node scripts/fetch-runtime.mjs
+          npm run compile
+          npx electron-builder ${{ matrix.args }} --publish never
+      - name: Start the app and look for Chinese
+        working-directory: english
+        run: node ../tools/smoke.mjs "${{ matrix.exe }}"
+      # both Macs write latest-mac.yml: the arm64 one is kept
+      - if: matrix.name == 'mac-x64'
+        working-directory: english/dist
+        run: rm -f latest-mac.yml
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p installers-${{ matrix.name }}
+          cp english/dist/*.exe english/dist/*.dmg english/dist/*.blockmap english/dist/latest*.yml installers-${{ matrix.name }}/ 2>/dev/null || true
+          ls -la installers-${{ matrix.name }}
+          test -n "$(ls installers-${{ matrix.name }}/*.exe installers-${{ matrix.name }}/*.dmg 2>/dev/null)"
+      # cache, not artifacts: a private repo has 500 MB of artifact space, the installers need about 1 GB
+      - uses: actions/cache/save@v4
+        with:
+          path: installers-${{ matrix.name }}
+          key: installers-${{ github.run_id }}-${{ matrix.name }}
+          enableCrossOsArchive: true
+
+  publish:
+    needs: [check, translate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.check.outputs.tag }}
+      SHA: ${{ needs.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: english-source
+          path: src
+      - uses: actions/cache/restore@v4
+        with:
+          path: installers-win-x64
+          key: installers-${{ github.run_id }}-win-x64
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: installers-mac-arm64
+          key: installers-${{ github.run_id }}-mac-arm64
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: installers-mac-x64
+          key: installers-${{ github.run_id }}-mac-x64
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Check installers
+        run: |
+          set -euo pipefail
+          mkdir dist && cp installers-*/* dist/ && ls -la dist
+          test -n "$(ls dist/*.exe)" && test -n "$(ls dist/*arm64.dmg)" && test -n "$(ls dist/*x64.dmg)" && test -f dist/latest.yml && test -f dist/latest-mac.yml
+      - name: Commit the English source (GPL-3.0) to the english branch
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "Ali Assem"
+          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+          tar xzf src/english.tgz -C src
+          if git ls-remote --exit-code origin refs/heads/english > /dev/null; then git worktree add wt origin/english; else git worktree add --detach wt && git -C wt checkout --orphan english-new; fi
+          git -C wt rm -rfq --ignore-unmatch . || true
+          cp -R src/english/. wt/
+          cd wt
+          git add -A -f
+          git diff --cached --quiet || git commit -qm "English source of $TAG (upstream $SHA)"
+          git push origin HEAD:refs/heads/english
+          if ! git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then git tag "$TAG" && git push origin "refs/tags/$TAG"; fi
+      - name: Release
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          {
+            echo "English build of [Cuckoo Code $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG). Source: the \`english\` branch, GPL-3.0."
+            echo
+            echo "- Windows: \`cuckoo-code-en-win-$TAG.exe\`. Not signed: choose More info, then Run anyway."
+            echo "- macOS: the \`arm64\` dmg for Apple chips, \`x64\` for Intel. Not signed: System Settings > Privacy & Security > Open Anyway."
+            if [ -s src/report.md ]; then echo; echo "Notes from the build:"; cat src/report.md; fi
+          } > notes.md
+          if ! gh release view "$TAG" > /dev/null 2>&1; then gh release create "$TAG" --verify-tag --draft --title "$TAG (English)" --notes-file notes.md; fi
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false --latest --notes-file notes.md
+      - name: Free the cache
+        if: always()
+        run: gh cache list --key "installers-${{ github.run_id }}-" --json id --jq '.[].id' | xargs -r -n1 gh cache delete || true
+
+  report:
+    needs: [check, translate, test, build, publish]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          T="English build failed: ${{ needs.check.outputs.tag || 'version check' }}"
+          B="Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Nothing was released; the last good version stays online."
+          N=$(gh issue list --state open --search "in:title \"$T\"" --json number --jq '.[0].number // empty')
+          if [ -n "$N" ]; then gh issue comment "$N" --body "$B"; else gh issue create --title "$T" --body "$B"; fi

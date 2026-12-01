@@ -1,0 +1,32 @@
+{
+  "upstream": "wangyongpeng90/cuckoo-code",
+  "include": [
+    "src",
+    "scripts/build-tool-api.mjs",
+    "templates"
+  ],
+  "skip": [
+    "^src/ui/shell\\.html$",
+    "^src/ui/cuko/built\\.",
+    "^src/ui/vendor/",
+    "^src/overlay/template\\.generated\\.ts$",
+    "^src/providers/generated/",
+    "^src/tools/api(\\.memories|\\.d-old)?\\.d\\.ts$",
+    "^src/tools/api\\.d-old\\.ts$",
+    "\\.generated\\.ts$",
+    "^src/plugins/.*\\.md$"
+  ],
+  "owner": "Ali-expandings",
+  "repo": "cuckoo-code-en",
+  "models": [
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite"
+  ],
+  "batchSize": 40,
+  "batchChars": 3000,
+  "secondsBetweenCalls": 7,
+  "maxUntranslated": 0,
+  "keepTerms": []
+}

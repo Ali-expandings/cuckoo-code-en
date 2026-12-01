@@ -1,0 +1,85 @@
+{
+ "matchers": [
+  {
+   "file": "src/app/cuko-openai.ts",
+   "text": "/context[_ ]length|context window|maximum context|too many tokens|prompt is too long|上下文.{0,6}(长度|超)/i",
+   "action": "keep",
+   "why": "reads errors from AI providers"
+  },
+  {
+   "file": "src/app/ipc/cdp-attach.ts",
+   "text": "/(attach|upload|paperclip|file|image|图片|文件|上传|添加|附件|相册)/i",
+   "action": "keep",
+   "why": "reads buttons on the AI website, has English already"
+  },
+  {
+   "file": "src/app/ipc/harness.ts",
+   "text": "/(停止|停止生成|stop|cancel|abort|结束|中断)/i",
+   "action": "keep",
+   "why": "reads buttons on the AI website, has English already"
+  },
+  {
+   "file": "src/app/ipc/harness.ts",
+   "text": "/stop|abort|cancel|停止|中止|中断/",
+   "action": "keep",
+   "why": "reads buttons on the AI website, has English already"
+  },
+  {
+   "file": "src/bridge/intercept/observer.ts",
+   "text": "/^[ \\t]*[\\[【]记忆[\\]】]\\s*([^\\n]+)/gm",
+   "action": "keep",
+   "why": "patched below"
+  },
+  {
+   "file": "src/bridge/intercept/observer.ts",
+   "text": "/^[ \\t]*[\\[【](?:记忆|Memory)[\\]】]\\s*([^\\n]+)/gmi",
+   "action": "keep",
+   "why": "already patched"
+  },
+  {
+   "file": "src/plugins/runtime/plugin-host.ts",
+   "text": "/非法|空/",
+   "action": "keep",
+   "why": "patched below"
+  },
+  {
+   "file": "src/plugins/runtime/plugin-host.ts",
+   "text": "/非法|空|illegal|invalid|empty/i",
+   "action": "keep",
+   "why": "already patched"
+  }
+ ],
+ "patches": [
+  {
+   "why": "memory marker accepts English",
+   "file": "src/bridge/intercept/observer.ts",
+   "find": "/^[ \\t]*[\\[【]记忆[\\]】]\\s*([^\\n]+)/gm",
+   "replace": "/^[ \\t]*[\\[【](?:记忆|Memory)[\\]】]\\s*([^\\n]+)/gmi"
+  },
+  {
+   "why": "plugin diagnosis accepts English",
+   "file": "src/plugins/runtime/plugin-host.ts",
+   "find": "/非法|空/.test(e)",
+   "replace": "/非法|空|illegal|invalid|empty/i.test(e)"
+  },
+  {
+   "why": "English time format",
+   "file": "src/ui/cuko/request-log-dialog.tsx",
+   "find": "toLocaleTimeString('zh-CN'",
+   "replace": "toLocaleTimeString('en-GB'"
+  },
+  {
+   "why": "plugin market always English",
+   "file": "src/ui/shell/scripts/dsh-client-runtime.ts",
+   "find": "try { lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'; } catch (_) {}",
+   "replace": "lang = 'en';"
+  },
+  {
+   "why": "unsigned macOS apps cannot update themselves: open the download page",
+   "file": "src/updater/index.ts",
+   "find": "    showNotification('开始下载', '正在下载 v' + info.version + '...');",
+   "replace": "    if (process.platform === 'darwin') { isManualCheck = false; require('electron').shell.openExternal('https://github.com/%OWNER%/%REPO%/releases/latest'); return; }\n    showNotification('开始下载', '正在下载 v' + info.version + '...');"
+  }
+ ],
+ "brandPatches": []
+}
