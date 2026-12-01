@@ -36,3 +36,14 @@ test('all models hanging fails loudly', async () => { net(() => { throw new DOME
 test('daily quota pauses', async () => { net(() => new Response('{"quotaId": "GenerateRequestsPerDay"}', { status: 429 })); assert.equal((await go()).paused, true); });
 test('short 429 waits and continues', async () => { const m = {}; let n = 0; net((x, it) => (++n === 2 ? new Response('{"quotaId": "PerMinute","retryDelay": "1s"}', { status: 429 }) : good(it))); await go(m); assert.equal(m['删除'], 'Cancel'); });
 test('a bad key fails loudly', async () => { net(() => new Response('denied', { status: 403 })); await assert.rejects(go(), /403/); });
+
+test('code inside a string is never sent to the model', () => {
+  const sent = []; const src = "run('(async () => {\\n  // 注释\\n  throw new Error(\\'工具失败\\');\\n})()')";
+  const o = L.transformCode('a.ts', src, (b) => { sent.push(b); return 'Tool failed'; });
+  assert.deepEqual(sent, ['工具失败']); assert.ok(o.includes('Tool failed') && o.includes('async () =>') && o.includes('注释'));
+});
+test('code built by concatenation keeps its values', () => {
+  const sent = []; const o = L.transformCode('a.ts', "x('(() => {\\n const a = ' + v + ';\\n log(\\'第一\\');' + '\\n log(\\'第二\\');\\n})()')", (b) => { sent.push(b); return b === '第一' ? 'one' : 'two'; });
+  assert.deepEqual(sent, ['第一', '第二']); assert.ok(/\+ v \+/.test(o) && o.includes('one') && o.includes('two'));
+});
+test('prose that mentions code is still text', () => { for (const t of ['插件必须用命名导出：export function apply。', 'window.api 不存在', '取消;', '用 log() 输出过程；最后可用 return 返回']) assert.equal(L.isCode(t, 'string'), false, t); });

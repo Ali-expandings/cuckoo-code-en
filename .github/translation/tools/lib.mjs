@@ -55,8 +55,18 @@ export function core(text) {
 function translated(text, meta, tr) {
   const { lead, body, tail } = core(text);
   if (!HAN.test(body)) return null;
+  if (isCode(body, meta.kind)) { // a script stored in a string: only the words inside it are translated
+    const out = transformCode('inline.js', body.replace(/<x(\d+)\/>/g, '__X$1__'), (b, m) => tr(b, { ...m, file: meta.file, line: meta.line })).replace(/__X(\d+)__/g, '<x$1/>');
+    return lead + out + tail;
+  }
   const en = tr(body, meta);
   return en == null ? null : lead + en + tail;
+}
+
+/** Whole scripts kept in strings (injected code, generated shims). Chinese prose never passes: it does not parse. */
+export function isCode(body, kind) {
+  if (!/^(string|template|concat)$/.test(kind) || !/=>|\bfunction\b|\b(?:const|let|var)\s+\w+\s*=|\bthrow new\b|\w\(.*\);?\s*$/m.test(body) || !/[;{}]/.test(body)) return false;
+  return syntaxErrors('inline.js', body.replace(/<x(\d+)\/>/g, '__X$1__')).length === 0;
 }
 
 // ---------- TypeScript / JavaScript ----------
