@@ -139,6 +139,7 @@ if (cmd === 'status' || cmd === 'translate') {
   brand();
   fs.rmSync(path.join(root, '.github'), { recursive: true, force: true }); // their workflows must not run here
   fs.rmSync(path.join(root, '.githooks'), { recursive: true, force: true });
+  fs.copyFileSync(path.join(HOME, 'LICENSE'), path.join(root, 'LICENSE')); // upstream ships only the short notice
   if (fs.existsSync(path.join(root, 'README.en.md'))) { fs.renameSync(path.join(root, 'README.md'), path.join(root, 'README.zh.md')); fs.renameSync(path.join(root, 'README.en.md'), path.join(root, 'README.md')); }
   console.log('applied');
 } else if (cmd === 'verify') {
