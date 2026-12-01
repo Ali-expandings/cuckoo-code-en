@@ -24,7 +24,24 @@ export function listFiles(root, cfg) {
       }
     })(abs);
   }
-  return [...new Set(out)].filter((f) => !skip.some((r) => r.test(f)));
+  return [...new Set([...out, ...usedDocs(root)])].filter((f) => !skip.some((r) => r.test(f)));
+}
+/** Documents outside src that the app's own code imports: they are part of the app. */
+export function usedDocs(root) {
+  const found = new Set();
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'vendor') walk(p); continue; }
+      if (!CODE.test(e.name)) continue;
+      for (const m of fs.readFileSync(p, 'utf8').matchAll(/(?:from|import|require\()\s*['"](\.[^'"]+\.(?:md|txt|json))['"]/g)) {
+        const t = path.resolve(d, m[1]);
+        const rel = path.relative(root, t).split(path.sep).join('/');
+        if (fs.existsSync(t) && !rel.startsWith('src/') && !rel.startsWith('..') && !/^package(-lock)?\.json$/.test(rel)) found.add(rel);
+      }
+    }
+  })(path.join(root, 'src'));
+  return [...found];
 }
 
 // ---------- unit helpers ----------

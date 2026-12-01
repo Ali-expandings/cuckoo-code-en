@@ -102,7 +102,8 @@ function brand() {
   if (/wangyongpeng90/.test(JSON.stringify(JSON.parse(fs.readFileSync(f, 'utf8')).build))) die('build section still points to the original repo');
 }
 
-const APP = /^(src|scripts|templates)\//; // texts inside the app must all be translated; documents may lag behind
+const used = new Set(fs.existsSync(path.join(root, 'src')) ? L.usedDocs(root) : []);
+const APP = { test: (f) => /^(src|scripts|templates)\//.test(f) || used.has(f) }; // texts inside the app must all be translated; documents may lag behind
 /** README of the app: upstream's own English README, our download links, credit on top. */
 function readme() {
   const src = path.join(root, 'README.en.md');
@@ -158,7 +159,13 @@ if (cmd === 'status' || cmd === 'translate') {
   readme();
   for (const f of cfg.remove) if (f !== 'README.md') fs.rmSync(path.join(root, f), { recursive: true, force: true });
   const docs = path.join(root, 'docs');
-  if (fs.existsSync(docs)) for (const f of fs.readdirSync(docs)) if (!cfg.keepDocs.includes(f)) fs.rmSync(path.join(docs, f), { recursive: true, force: true });
+  if (fs.existsSync(docs)) (function prune(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name), rel = path.relative(root, p).split(path.sep).join('/');
+      if (d === docs && cfg.keepDocs.includes(e.name)) continue;
+      if (e.isDirectory()) { prune(p); if (!fs.readdirSync(p).length) fs.rmdirSync(p); } else if (!used.has(rel)) fs.rmSync(p);
+    }
+  })(docs);
   fs.copyFileSync(path.join(HOME, 'LICENSE'), path.join(root, 'LICENSE')); // upstream ships only the short notice
   console.log('applied');
 } else if (cmd === 'verify') {
