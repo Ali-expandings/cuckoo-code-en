@@ -1,6 +1,6 @@
 // node --test test.mjs
 import test from 'node:test'; import assert from 'node:assert/strict';
-import * as L from './lib.mjs'; import { mask, mustKeep, translateAll } from './translate.mjs';
+import * as L from './lib.mjs'; import { mask, translateAll } from './translate.mjs';
 const dict = (d) => (b) => d[b] ?? null;
 const T = (src, d, f = 'a.ts') => { const o = L.transformCode(f, src, dict(d)); assert.deepEqual(L.syntaxErrors(f, o), []); assert.equal(L.shape(f, src), L.shape(f, o)); return o; };
 test('concat can be reordered', () => assert.equal(T("x('已重试 ' + n + ' 次：' + e)", { '已重试 <x0/> 次：<x1/>': 'After <x0/> retries: <x1/>' }), "x('After ' + n + ' retries: ' + e)"));
@@ -24,3 +24,15 @@ test('bad answers are retried, then reported', async () => {
   const r = await translateAll({ pending: [{ zh: '取消', meta: { kind: 'string', file: 'f' } }, { zh: '共 <x0/> 条', meta: { kind: 'string', file: 'f' } }], memory, save() {}, cfg: { batchSize: 40, batchChars: 999, keepTerms: [] }, prompt: '', glossary: {}, log() {}, ask: async (_m, _s, it) => { n++; return it.map((i) => ({ id: i.id, en: i.zh === '取消' ? (n > 2 ? 'Cancel' : '取消') : 'items' })); } });
   assert.equal(memory['取消'], 'Cancel'); assert.equal(r.failed.length, 1); assert.ok(r.failed[0].why[0].includes('<x0/>'));
 });
+
+// Gemini API behaviour, with a fake network
+const cfg = { models: ['a', 'b'], batchSize: 40, batchChars: 999, keepTerms: [], secondsBetweenCalls: 0, callTimeoutSec: 1 };
+const net = (fn) => { globalThis.fetch = async (url, o) => { if (/models\?/.test(url)) return new Response(JSON.stringify({ models: ['a', 'b'].map((m) => ({ name: 'models/' + m, supportedGenerationMethods: ['generateContent'] })) })); const m = /models\/(\w+):/.exec(url)[1]; const items = JSON.parse(JSON.parse(o.body).contents[0].parts[0].text).items; return fn(m, items, o); }; };
+const good = (items) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: items.map((i) => ({ id: i.id, en: 'Cancel' })) }) }] } }] }));
+const go = (memory = {}) => translateAll({ pending: [{ zh: '删除', meta: { kind: 'string', file: 'f' } }], memory, save() {}, cfg, prompt: '', glossary: {}, key: 'k', log() {}, wait: async () => {} });
+test('a hanging model is dropped, the next one is used', async () => { const m = {}; net((x, it) => { if (x === 'a') throw new DOMException('t', 'TimeoutError'); return good(it); }); const r = await go(m); assert.equal(m['删除'], 'Cancel'); assert.equal(r.paused, false); });
+test('a model that hangs later is dropped too', async () => { const m = {}; let n = 0; net((x, it) => { if (x === 'a' && ++n > 1) throw new DOMException('t', 'TimeoutError'); return good(it); }); await go(m); assert.equal(m['删除'], 'Cancel'); });
+test('all models hanging fails loudly', async () => { net(() => { throw new DOMException('t', 'TimeoutError'); }); await assert.rejects(go(), /No Gemini model answered/); });
+test('daily quota pauses', async () => { net(() => new Response('{"quotaId": "GenerateRequestsPerDay"}', { status: 429 })); assert.equal((await go()).paused, true); });
+test('short 429 waits and continues', async () => { const m = {}; let n = 0; net((x, it) => (++n === 2 ? new Response('{"quotaId": "PerMinute","retryDelay": "1s"}', { status: 429 }) : good(it))); await go(m); assert.equal(m['删除'], 'Cancel'); });
+test('a bad key fails loudly', async () => { net(() => new Response('denied', { status: 403 })); await assert.rejects(go(), /403/); });
