@@ -202,11 +202,20 @@ jobs:
         with:
           node-version: '22'
       - run: tar xzf english.tgz
-      - working-directory: english
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        working-directory: english
+        run: |
+          call npm ci --no-audit --no-fund || exit /b 1
+          node scripts/fetch-runtime.mjs || exit /b 1
+          call npm run compile || exit /b 1
+          call npx electron-builder ${{ matrix.args }} --publish never || exit /b 1
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: english
         run: |
           set -euo pipefail
-          # Git Bash puts its own tar first; upstream's script needs the Windows one
-          if [ "$RUNNER_OS" = Windows ]; then export PATH="/c/Windows/System32:$PATH"; fi
           npm ci --no-audit --no-fund
           node scripts/fetch-runtime.mjs
           npm run compile
