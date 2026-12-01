@@ -41,7 +41,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         env:
           WANT: ${{ inputs.tag }}
@@ -70,14 +70,14 @@ jobs:
     outputs:
       ready: ${{ steps.tr.outputs.ready }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.UPSTREAM }}
           ref: ${{ needs.check.outputs.sha }}
           path: upstream
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
@@ -124,7 +124,7 @@ jobs:
           node tools/cli.mjs apply english
           node tools/cli.mjs verify upstream english
           tar czf english.tgz english
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.tr.outputs.ready == 'true'
         with:
           name: english-source
@@ -138,19 +138,19 @@ jobs:
     if: needs.translate.outputs.ready == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ env.UPSTREAM }}
           ref: ${{ needs.check.outputs.sha }}
           path: upstream
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: english-source
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
@@ -178,7 +178,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: win-x64, args: '--win nsis --x64', exe: 'dist/win-unpacked/Cuckoo-Code-EN.exe' }
-          - { os: macos-latest, name: mac-arm64, args: '--mac dmg --arm64', exe: 'dist/mac-arm64/Cuckoo-Code-EN.app/Contents/MacOS/Cuckoo-Code-EN' }
+          - { os: macos-15, name: mac-arm64, args: '--mac dmg --arm64', exe: 'dist/mac-arm64/Cuckoo-Code-EN.app/Contents/MacOS/Cuckoo-Code-EN' }
           - { os: macos-15-intel, name: mac-x64, args: '--mac dmg --x64', exe: 'dist/mac/Cuckoo-Code-EN.app/Contents/MacOS/Cuckoo-Code-EN' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -186,19 +186,21 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: english-source
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: tar xzf english.tgz
       - working-directory: english
         run: |
           set -euo pipefail
+          # Git Bash puts its own tar first; upstream's script needs the Windows one
+          if [ "$RUNNER_OS" = Windows ]; then export PATH="/c/Windows/System32:$PATH"; fi
           npm ci --no-audit --no-fund
           node scripts/fetch-runtime.mjs
           npm run compile
@@ -219,7 +221,7 @@ jobs:
           ls -la installers-${{ matrix.name }}
           test -n "$(ls installers-${{ matrix.name }}/*.exe installers-${{ matrix.name }}/*.dmg 2>/dev/null)"
       # cache, not artifacts: a private repo has 500 MB of artifact space, the installers need about 1 GB
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         with:
           path: installers-${{ matrix.name }}
           key: installers-${{ github.run_id }}-${{ matrix.name }}
@@ -236,26 +238,26 @@ jobs:
       TAG: ${{ needs.check.outputs.tag }}
       SHA: ${{ needs.check.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: english-source
           path: src
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: installers-win-x64
           key: installers-${{ github.run_id }}-win-x64
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: installers-mac-arm64
           key: installers-${{ github.run_id }}-mac-arm64
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: installers-mac-x64
           key: installers-${{ github.run_id }}-mac-x64
@@ -301,7 +303,7 @@ jobs:
 
   report:
     needs: [check, translate, test, build, publish]
-    if: failure()
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -311,6 +313,7 @@ jobs:
     steps:
       - run: |
           T="English build failed: ${{ needs.check.outputs.tag || 'version check' }}"
+          if [ "$DRY_RUN" = true ]; then T="Dry run failed"; fi
           B="Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Nothing was released; the last good version stays online."
           N=$(gh issue list --state open --search "in:title \"$T\"" --json number --jq '.[0].number // empty')
           if [ -n "$N" ]; then gh issue comment "$N" --body "$B"; else gh issue create --title "$T" --body "$B"; fi
