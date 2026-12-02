@@ -1,0 +1,88 @@
+            <!-- ===== 飞书同步 ===== -->
+            <div class="ck-tab" data-panel="feishu">
+              <div class="ck-card">
+                <div class="ck-set-group-title">Feishu sync</div>
+                <p class="ck-about-tip">Not configured yet?<a href="#" id="fs-setup-link" style="color:var(--ck-primary);cursor:pointer;text-decoration:underline;">View step-by-step configuration guide →</a></p>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">App ID</span>
+                  <input type="text" class="ck-set-input" id="fs-app-id" placeholder="cli_xxxxxx" />
+                </div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">App Secret</span>
+                  <input type="password" class="ck-set-input" id="fs-app-secret" placeholder="Enter the app's App Secret" />
+                </div>
+                <div class="ck-set-field ck-set-toggle">
+                  <span class="ck-set-key">Enable Feishu Sync</span>
+                  <label class="ck-switch">
+                    <input type="checkbox" id="fs-enabled" />
+                    <span class="ck-switch-track"></span>
+                  </label>
+                </div>
+                <div class="ck-actions">
+                  <button class="ck-btn ck-btn-primary" id="fs-save">Save and Connect</button>
+                  <button class="ck-btn ck-btn-secondary" id="fs-disconnect">Disconnect</button>
+                </div>
+                <div class="fs-status">
+                  <span class="fs-dot" id="fs-dot"></span>
+                  <span class="ck-set-key" id="fs-status-text">Not connected</span>
+                </div>
+              </div>
+
+              <div class="ck-card">
+                <div class="ck-set-group-title">Feishu group bound to this window</div>
+                <p class="ck-about-tip">Add the bot to a Feishu group, and select it here.<strong>Bind each window to its own group</strong>, so conversations do not interfere with each other.</p>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Feishu group</span>
+                  <select class="ck-set-input" id="fs-chat-select">
+                    <option value="">(Unbound —— Feishu function disabled for this window)</option>
+                  </select>
+                </div>
+                <div class="ck-actions">
+                  <button class="ck-btn ck-btn-secondary" id="fs-refresh-chats">Refresh group list</button>
+                  <button class="ck-btn ck-btn-secondary" id="fs-unbind-chat">Unbind</button>
+                </div>
+                <div class="fs-status">
+                  <span class="ck-set-key" id="fs-chat-status">Unbound</span>
+                </div>
+              </div>
+
+              <div class="ck-card">
+                <div class="ck-set-group-title">Push content (Cuckoo → Feishu)</div>
+                <div class="ck-set-field ck-set-toggle">
+                  <span class="ck-set-key">User message</span>
+                  <label class="ck-switch">
+                    <input type="checkbox" id="fs-push-user" />
+                    <span class="ck-switch-track"></span>
+                  </label>
+                </div>
+                <div class="ck-set-field ck-set-toggle">
+                  <span class="ck-set-key">AI reply</span>
+                  <label class="ck-switch">
+                    <input type="checkbox" id="fs-push-ai" />
+                    <span class="ck-switch-track"></span>
+                  </label>
+                </div>
+                <div class="ck-set-field ck-set-toggle">
+                  <span class="ck-set-key">Tool call status</span>
+                  <label class="ck-switch">
+                    <input type="checkbox" id="fs-push-tool" />
+                    <span class="ck-switch-track"></span>
+                  </label>
+                </div>
+                <div class="ck-set-field ck-set-toggle">
+                  <span class="ck-set-key">Include tool name in tool status (off by default, for privacy)</span>
+                  <label class="ck-switch">
+                    <input type="checkbox" id="fs-push-toolname" />
+                    <span class="ck-switch-track"></span>
+                  </label>
+                </div>
+                <div class="ck-actions">
+                  <button class="ck-btn ck-btn-primary" id="fs-save-push">Save push settings</button>
+                </div>
+              </div>
+
+              <div class="ck-card">
+                <div class="ck-set-group-title">Receive (Feishu -> Cuckoo)</div>
+                <p class="ck-about-tip">Send messages in the<strong>bound group</strong>(can @ or send directly), and they will be delivered to<strong>this window</strong>to the AI.<br>One group corresponds to only one window; windows without a bound group will neither push nor receive.</p>
+              </div>
+            </div>

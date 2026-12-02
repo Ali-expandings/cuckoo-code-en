@@ -1,0 +1,29 @@
+<div id="cuckoo-init-input-dialog" class="cuckoo-init-input-dialog cuckoo-hidden">
+  <div class="cuckoo-init-input-box">
+    <div class="cuckoo-init-input-header">
+      <span id="cuckoo-init-input-title">Please enter what you want to say to AI</span>
+      <button id="cuckoo-btn-init-close" class="cuckoo-btn-icon" title="Off">×</button>
+    </div>
+    <textarea id="cuckoo-init-textarea" placeholder="Write your request here... (System prompt will be automatically attached after sending)"></textarea>
+    <div class="cuckoo-actions" style="margin-top: 8px; display: flex; justify-content: flex-end;">
+      <button id="cuckoo-btn-init-send" class="cuckoo-btn cuckoo-btn-primary">Send</button>
+    </div>
+  </div>
+</div>
+
+<div id="cuckoo-first-time-dialog" class="cuckoo-first-time-dialog cuckoo-hidden">
+  <div class="cuckoo-first-time-box">
+    <button id="cuckoo-btn-first-close" class="cuckoo-btn-icon cuckoo-first-time-close" title="Off">×</button>
+    <div class="cuckoo-first-time-text">When creating a conversation for the first time, you need to initialize the project and select a project folder, otherwise it cannot be used</div>
+    <div class="cuckoo-actions">
+      <button id="cuckoo-btn-first-init" class="cuckoo-btn cuckoo-btn-primary">Initialize Project</button>
+    </div>
+  </div>
+</div>
+<div id="cuckoo-tool-mask" class="cuckoo-tool-mask cuckoo-hidden">
+  <div class="cuckoo-tool-mask-box">
+    <span class="cuckoo-tool-mask-spinner"></span>
+    <div class="cuckoo-tool-mask-text">Tool call in progress, please do not perform extra operations</div>
+    <button id="cuckoo-tool-mask-cancel" class="cuckoo-tool-mask-cancel cuckoo-hidden">Stop</button>
+  </div>
+</div>

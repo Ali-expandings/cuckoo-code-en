@@ -1,0 +1,35 @@
+            <!-- ===== 插件 ===== -->
+            <div class="ck-tab" data-panel="plugins">
+              <div class="ck-actions">
+                <span class="ck-set-group-title" style="flex:1;">Installed plugins</span>
+                <button class="ck-icon-btn" id="plugin-open-dir" title="Open plugin folder">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                </button>
+                <button class="ck-icon-btn" id="plugin-refresh" title="Refresh (re-search marketplace)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+              </div>
+              <div class="ck-list" id="plugin-installed-list">
+                <div class="ck-list-empty">Loading...</div>
+              </div>
+              <div class="ck-actions">
+                <span class="ck-set-group-title" style="flex:1;">Marketplace</span>
+                <span class="ck-snip-badge" title="Sole search source">topic:cuckoo-plugin</span>
+              </div>
+              <div class="ck-list" id="plugin-market-list">
+                <div class="ck-list-empty">Loading...</div>
+              </div>
+              <!-- ===== DSH 兼容插件（npm 安装）===== -->
+              <div class="ck-actions">
+                <span class="ck-set-group-title" style="flex:1;">DSH plugin (npm)</span>
+                <button class="ck-icon-btn" id="ckp-open-dir" title="Open plugin folder">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                </button>
+                <button class="ck-icon-btn" id="ckp-install-btn" title="Install DSH plugin (enter npm package name)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+              <div class="ck-list" id="ckp-list">
+                <div class="ck-list-empty">Loading...</div>
+              </div>
+            </div>

@@ -1,0 +1,8 @@
+{
+  "id": "my-plugin",
+  "name": "My Plugin",
+  "version": "1.0.0",
+  "description": "One-sentence description of what this plugin does",
+  "author": "Your Name",
+  "minAppVersion": "0.8.8"
+}

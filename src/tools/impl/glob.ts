@@ -1,0 +1,255 @@
+import { Tool } from '../core/Tool.js';
+import type { ToolApiMeta } from '../core/Tool.js';
+import { ToolResult } from '../core/ToolResult.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { streamRipgrep } from './ripgrep-stream.js';
+import {
+  GLOB_FOOTER_FULL_KEY, GLOB_FOOTER_TRUNCATED_KEY,
+  DEFAULT_GLOB_FOOTER_FULL, DEFAULT_GLOB_FOOTER_TRUNCATED,
+  pickAndRender,
+} from '../../infra/read-header-templates.js';
+import { readSettingRaw } from './read.js';
+
+// ========== D12：API 契约元数据（构建期生成 api.d.ts）==========
+export const apiMetas: ToolApiMeta[] = [
+  {
+    order: 5,
+    category: 'Search',
+    name: 'glob',
+    doc: [
+      'Find file paths by glob pattern (* single layer, ** any level, ? single character), returns a slash-separated plain text list.',
+      'Return files only, including hidden/ignored files, default excludes node_modules, dist, etc.; patterns without "/" match arbitrary depth basename. Use glob instead of shell find.',
+    ].join('\n'),
+    params: 'pattern: string, searchPath?: string',
+    returns: 'Promise<string>',
+  },
+];
+
+// 对齐 dsh GLOB_MAX_RESULTS
+const MAX_RESULTS = 100;
+// 字节兜底：防止极端情况下读完整棵目录树
+const GLOB_MAX_STREAM_BYTES = 32 * 1024 * 1024;
+
+// 对齐 dsh GLOB_VCS_EXCLUDES：ripgrep 不得进入的 VCS 元数据目录
+const GLOB_VCS_EXCLUDES = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl'];
+
+// 常见产物/依赖目录：未显式指定 path 时默认排除，避免 node_modules 等
+// 淹没项目自身文件（实测某仓库 **/*.ts 命中 1832 个，其中 1680 个在 node_modules）。
+// 显式传 path 时不排除，尊重用户明确的搜索意图。
+const GLOB_ARTIFACT_EXCLUDES = [
+  'node_modules', 'dist', 'out', 'build', 'coverage',
+  '.next', '.nuxt', '.cache', '.turbo', '.parcel-cache', 'vendor',
+];
+
+/**
+ * 对齐 dsh parseGlobArgs
+ */
+function parseGlobArgs(pattern: any, searchPath: any): { pattern: string; path?: string } {
+  if (typeof pattern !== 'string' || pattern.trim().length === 0) {
+    throw new Error('pattern must be a non-empty string');
+  }
+  // 空字符串 / 空白 / null 都视为"未提供"（用默认项目根），避免 AI 传空串时误报错
+  if (searchPath !== undefined && searchPath !== null) {
+    if (typeof searchPath !== 'string') {
+      throw new Error('path must be a string when given');
+    }
+    if (searchPath.trim().length === 0) {
+      return { pattern };
+    }
+    return { pattern, path: searchPath };
+  }
+  return { pattern };
+}
+
+/**
+ * 对齐 dsh buildGlobCommand：构造 ripgrep --files argv。
+ * 每个模型参数都是纯 argv 元素，无 shell 层。
+ */
+function buildGlobArgs(input: { pattern: string; path?: string }): string[] {
+  const parts = [
+    '--files',
+    '--glob=' + input.pattern,
+    '--no-ignore',
+    '--hidden',
+    ...GLOB_VCS_EXCLUDES.flatMap(name => [
+      '--glob=!**/' + name,
+      '--glob=!**/' + name + '/**',
+    ]),
+  ];
+  // 仅在未显式指定 path 时排除产物目录；给了 path 说明用户明确要搜那里
+  if (input.path === undefined) {
+    for (const name of GLOB_ARTIFACT_EXCLUDES) {
+      parts.push('--glob=!**/' + name, '--glob=!**/' + name + '/**');
+    }
+  }
+  if (input.path !== undefined) parts.push('--', input.path);
+  return parts;
+}
+
+/**
+ * 检查 baseDir 下哪些"被默认忽略的产物目录"真实存在。
+ * 返回提醒文案（无则空串），供 AI 知道"有目录被忽略、可显式传 path 搜索"。
+ */
+function buildIgnoreNote(baseDir: string): string {
+  const existing = GLOB_ARTIFACT_EXCLUDES.filter((name) => {
+    try {
+      const p = path.join(baseDir, name);
+      return fs.existsSync(p) && fs.statSync(p).isDirectory();
+    } catch (_) { return false; }
+  });
+  if (existing.length === 0) return '';
+  return '(Note: The following directories exist but are ignored by default: ' + existing.join('、') + '. To search these directories, explicitly pass the path parameter to specify them.)';
+}
+
+/**
+ * 对齐 dsh formatGlobOutput：纯文本路径列表 + footer
+ */
+function formatGlobOutput(items: string[], seen: number, truncated: boolean): string {
+  const body = items.join('\n');
+  // [261101-ym9l98] footer 走模板池（与 read 共用同一个设置读取注入）
+  const footer = truncated
+    ? pickAndRender(
+        readGlobPool(GLOB_FOOTER_TRUNCATED_KEY, DEFAULT_GLOB_FOOTER_TRUNCATED),
+        DEFAULT_GLOB_FOOTER_TRUNCATED,
+        { shown: items.length, total: seen }
+      )
+    : pickAndRender(
+        readGlobPool(GLOB_FOOTER_FULL_KEY, DEFAULT_GLOB_FOOTER_FULL),
+        DEFAULT_GLOB_FOOTER_FULL,
+        { count: seen }
+      );
+  return body + '\n\n' + footer;
+}
+
+/** 从通用设置读取 glob 模板池；未注入 / 为空时回退默认 */
+function readGlobPool(key: string, fallback: string[]): string[] {
+  const raw = readSettingRaw(key);
+  if (raw === undefined) return fallback;
+  const list = raw.split('\n').map((s) => s.trim()).filter(Boolean);
+  return list.length > 0 ? list : fallback;
+}
+
+/**
+ * glob 工具 - 仿照 dsh 的 glob。
+ * 使用 ripgrep 搜索文件路径，返回匹配的文件路径列表。
+ */
+class GlobToolNew extends Tool {
+  constructor() {
+    super(
+      'glob',
+      'Find file paths by glob pattern. Returns matching file paths (never directories), including hidden and ignored files.',
+      {
+        type: 'object',
+        properties: {
+          pattern: {
+            type: 'string',
+            description: 'The glob pattern, e.g. **/*.js, src/**/*.ts, *.json'
+          },
+          path: {
+            type: 'string',
+            description: 'Directory to start from (relative paths resolve against the project root), defaults to the project root'
+          }
+        },
+        required: ['pattern'],
+        additionalProperties: false
+      },
+      'glob(pattern, searchPath?)'
+    );
+  }
+
+  async execute(params: any): Promise<ToolResult> {
+    const { pattern, path: searchPath, projectDir } = params;
+
+    try {
+      const input = parseGlobArgs(pattern, searchPath);
+
+      // 确定搜索目标：
+      // - 有 path：如果 path 是绝对路径，搜索目标就是 path；否则 path 是相对于 projectDir 的子路径
+      // - 无 path：搜索目标是 projectDir 或当前目录
+      let searchTarget: string;
+      let baseDir: string; // ripgrep cwd
+      if (input.path) {
+        if (path.isAbsolute(input.path)) {
+          searchTarget = input.path.replace(/\\/g, '/');
+          baseDir = input.path;
+        } else if (projectDir) {
+          searchTarget = input.path.replace(/\\/g, '/');
+          baseDir = projectDir;
+        } else {
+          searchTarget = input.path.replace(/\\/g, '/');
+          baseDir = path.resolve('.');
+        }
+      } else if (projectDir) {
+        searchTarget = '.';
+        baseDir = projectDir;
+      } else {
+        searchTarget = '.';
+        baseDir = path.resolve('.');
+      }
+
+      // 检查搜索目标是否存在，类型是否为目录
+      const targetAbs = path.isAbsolute(searchTarget) ? searchTarget : path.join(baseDir, searchTarget);
+      if (!fs.existsSync(targetAbs)) {
+        return ToolResult.error('Search path does not exist: ' + targetAbs);
+      }
+      if (!fs.statSync(targetAbs).isDirectory()) {
+        return ToolResult.error('Search path is not a directory: ' + targetAbs);
+      }
+
+      const args = buildGlobArgs(input);
+
+      // 流式读取：每行一个路径，攒够 MAX_RESULTS 就停（--files 输出无上限，
+      // 宽泛 pattern + 大仓库时同样可能把主进程撑爆）
+      const collected: string[] = [];
+      let run;
+      try {
+        run = await streamRipgrep({
+          args,
+          cwd: baseDir,
+          maxBytes: GLOB_MAX_STREAM_BYTES,
+          onLine: (line) => {
+            const p = line.replace(/\r$/, '').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (p.length === 0) return true;
+            collected.push(p);
+            return collected.length < MAX_RESULTS;
+          },
+        });
+      } catch (err: any) {
+        return ToolResult.error('Glob search failed: ' + err.message);
+      }
+
+      if (!run.stopped && run.code !== 0 && run.code !== 1) {
+        return ToolResult.error('Glob search failed: ' + (run.stderr.trim() || ('ripgrep exited with code ' + run.code)));
+      }
+
+      // 未指定 path 时，检查哪些被忽略的产物目录"真实存在"——提醒 AI 别误判"文件不存在"
+      const ignoreNote = input.path ? '' : buildIgnoreNote(baseDir);
+
+      // 按字母序排序（保持 cuckoo 现状）。流式攒的是「rg 输出序」的前 N 个，
+      // 与全量的前 N 个可能不同——截断场景本就是模糊的，排序只为可读性。
+      const items = collected.slice().sort((a: string, b: string) => a.localeCompare(b));
+      const truncated = run.stopped || collected.length >= MAX_RESULTS;
+
+      console.log('[GlobTool] Search completed: pattern=' + input.pattern + ', baseDir=' + baseDir + ', kept ' + items.length + ' files' + (truncated ? '(Truncated)' : ''));
+
+      if (items.length === 0) {
+        return ToolResult.success('No files found' + (ignoreNote ? '\n\n' + ignoreNote : ''));
+      }
+
+      const out = formatGlobOutput(items, items.length, truncated);
+      return ToolResult.success(ignoreNote ? out + '\n\n' + ignoreNote : out);
+    } catch (err: any) {
+      return ToolResult.error('Glob search failed: ' + err.message);
+    }
+  }
+}
+
+/** JsRunner 沙箱注入：定义 globalThis.glob。 */
+export function bootstrap(__call: any): void {
+  (globalThis as any).glob = async function (pattern: any, searchPath: any) {
+    return await __call('glob', { pattern: pattern, path: searchPath });
+  };
+}
+
+export { GlobToolNew, parseGlobArgs, formatGlobOutput, MAX_RESULTS, GLOB_VCS_EXCLUDES, GLOB_ARTIFACT_EXCLUDES, buildGlobArgs, buildIgnoreNote };

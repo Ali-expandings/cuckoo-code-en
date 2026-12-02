@@ -1,0 +1,205 @@
+{
+  "name": "cuckoo-code-en",
+  "version": "0.9.4",
+  "description": "Desktop AI agent that runs the commands and tool calls in AI replies locally (English build)",
+  "type": "module",
+  "main": "out/src/app/entry.js",
+  "scripts": {
+    "compile": "node scripts/copy-monaco.mjs && node scripts/build-hooks.mjs && node scripts/build-cuko.mjs && tsc -p tsconfig.build.json && node scripts/build-tool-api.mjs && node scripts/build-shell.mjs",
+    "copy-monaco": "node scripts/copy-monaco.mjs",
+    "fetch-runtime": "node scripts/fetch-runtime.mjs",
+    "start": "node scripts/fetch-runtime.mjs && node scripts/copy-monaco.mjs && node start.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:ci": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.hooks.json && tsc --noEmit -p tsconfig.cuko.json",
+    "lint": "eslint .",
+    "docs:index": "node scripts/build-docs-index.mjs",
+    "build": "npm run compile && electron-builder --publish always",
+    "build:win": "npm run compile && electron-builder --win --publish always",
+    "build:win:nsis": "npm run compile && electron-builder --win --config.win.target=nsis --publish always",
+    "build:mac": "npm run compile && electron-builder --mac --publish always",
+    "build:mac:dmg": "npm run compile && electron-builder --mac --config.mac.target=dmg --publish always",
+    "build:local": "npm run compile && electron-builder --publish never",
+    "build:win:local": "npm run compile && electron-builder --win --publish never",
+    "build:win:nsis:local": "npm run compile && electron-builder --win --config.win.target=nsis --publish never",
+    "build:mac:local": "npm run compile && electron-builder --mac --publish never",
+    "build:mac:dmg:local": "npm run compile && electron-builder --mac --config.mac.target=dmg --publish never"
+  },
+  "keywords": [
+    "deepseek",
+    "electron",
+    "ai",
+    "cli",
+    "command-execution",
+    "developer-tools",
+    "cuckoo-code"
+  ],
+  "author": {
+    "name": "Cuckoo Code Contributors",
+    "url": "https://github.com/wangyongpeng90/cuckoo-code"
+  },
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ali-expandings/cuckoo-code-en.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Ali-expandings/cuckoo-code-en/issues"
+  },
+  "homepage": "https://github.com/Ali-expandings/cuckoo-code-en#readme",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.13.6",
+    "@types/picomatch": "^4.0.3",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitest/coverage-v8": "^5.0.1",
+    "electron": "^45.2.3",
+    "electron-builder": "^26.15.3",
+    "eslint": "^10.11.0",
+    "katex": "^0.18.9",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.1"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "os": [
+    "win32",
+    "darwin",
+    "linux"
+  ],
+  "build": {
+    "appId": "com.cuckoo.cuckoo-code-en",
+    "productName": "Cuckoo-Code-EN",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Ali-expandings",
+        "repo": "cuckoo-code-en"
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "cuckoo-code-en-win-v${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "cuckoo-code-en-mac-v${version}-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "cuckoo-code-en-win-v${version}.${ext}"
+    },
+    "asarUnpack": [
+      "**/node_modules/@vscode/ripgrep/**",
+      "**/node_modules/@vscode/ripgrep-win32-x64/**",
+      "**/node_modules/esbuild/**",
+      "**/node_modules/@esbuild/**"
+    ],
+    "extraResources": [
+      {
+        "from": "src/tools/api.d.ts",
+        "to": "tools/cuckoo-tools.d.ts"
+      },
+      {
+        "from": "src/tools/api.memories.d.ts",
+        "to": "tools/cuckoo-tools.memories.d.ts"
+      },
+      {
+        "from": "resources/runtime",
+        "to": "runtime"
+      },
+      {
+        "from": "resources/bundled-plugins",
+        "to": "bundled-plugins"
+      }
+    ],
+    "files": [
+      "**/*",
+      "!node_modules/.bin",
+      "!dist",
+      "!build",
+      "!**/*.md",
+      "!LICENSE",
+      "src/prompt/*.md",
+      "src/overlay/template/*.html",
+      "src/overlay/template/*.css",
+      "src/ui/*.html",
+      "src/ui/feishu-images/**",
+      "src/ui/vendor/**"
+    ]
+  },
+  "dependencies": {
+    "@assistant-ui/react": "^0.15.34",
+    "@assistant-ui/react-markdown": "^0.14.25",
+    "@base-ui/react": "^1.9.0",
+    "@joplin/turndown-plugin-gfm": "^1.0.67",
+    "@larksuiteoapi/node-sdk": "^1.74.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@tailwindcss/cli": "^4.3.5",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-virtual": "^3.14.26",
+    "@vscode/ripgrep": "^1.18.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cn": "^0.5.2",
+    "echarts": "^6.1.0",
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.9",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.71.0",
+    "marked": "^18.0.14",
+    "monaco-editor": "^0.57.0",
+    "mysql2": "^3.24.2",
+    "picomatch": "^4.0.7",
+    "postcss": "^8.5.32",
+    "radix-ui": "^1.8.1",
+    "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.7.0",
+    "tailwindcss": "^4.3.5",
+    "tar": "^7.5.22",
+    "turndown": "^7.2.4",
+    "tw-animate-css": "^1.4.0",
+    "tw-shimmer": "^0.4.14",
+    "zustand": "^5.1.0"
+  },
+  "allowScripts": {
+    "electron@45.2.3": true,
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true,
+    "protobufjs@7.6.6": true
+  }
+}

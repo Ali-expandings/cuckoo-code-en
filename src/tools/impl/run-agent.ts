@@ -1,0 +1,96 @@
+import { Tool } from '../core/Tool.js';
+import type { ToolApiMeta } from '../core/Tool.js';
+import { ToolResult } from '../core/ToolResult.js';
+import { scanAgents } from '../../agents/index.js';
+import { getPluginScanRoots } from '../../plugins/roots.js';
+
+// ========== D12：API 契约元数据 ==========
+export const apiMetas: ToolApiMeta[] = [
+  {
+    order: 14,
+    category: 'Agent',
+    name: 'runAgent',
+    doc: 'Delegates the task to a subagent (independent context) for execution, returning only the final result summary; suitable for independent subtasks such as large-scale search/analysis to avoid polluting the current context.',
+    params: 'name: string, task: string',
+    returns: 'Promise<string>',
+  },
+];
+
+/**
+ * 子代理执行器（由 app 层注入，避免 tools → app 的反向依赖）。
+ * 接收 { agent, task, currentWindowId }，返回子代理最终文本。
+ */
+export type AgentRunner = (args: { agent: any; task: string; currentWindowId: number }) => Promise<string>;
+
+/**
+ * 判断某窗口是否子代理窗口（由 app 层注入，避免 tools → app 的反向依赖）。
+ * 用于防递归：子代理窗口不能再调 runAgent。
+ */
+export type SubagentChecker = (windowId: number) => boolean;
+
+let _runner: AgentRunner | null = null;
+let _isSubagentWindow: SubagentChecker | null = null;
+
+/** 由 app 层注入子代理执行实现 */
+export function injectAgentRunner(fn: AgentRunner): void {
+  _runner = fn;
+}
+
+/** 由 app 层注入"是否子代理窗口"判定（防递归用） */
+export function injectSubagentChecker(fn: SubagentChecker): void {
+  _isSubagentWindow = fn;
+}
+
+class RunAgentTool extends Tool {
+  constructor() {
+    super(
+      'runAgent',
+      'Delegates the task to a subagent (AI conversation with independent context), returning a summary of the result. Suitable for large-scale search/analysis and independent subtasks.',
+      {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Subagent name (see the "Available Subagents" section)' },
+          task: { type: 'string', description: 'Description of the task to delegate' },
+        },
+        required: ['name', 'task'],
+        additionalProperties: false,
+      },
+      'runAgent(name, task)'
+    );
+  }
+
+  async execute(params: any): Promise<ToolResult> {
+    const { name, task, projectDir, currentWindowId } = params;
+    if (!name || !task) return ToolResult.error('name and task are required');
+    if (typeof currentWindowId !== 'number') return ToolResult.error('Missing window context');
+    // 防递归：子代理窗口不能再调 runAgent（判定函数由 app 层注入）
+    try {
+      if (_isSubagentWindow && _isSubagentWindow(currentWindowId)) {
+        return ToolResult.error('Subagents are not allowed to call runAgent again (prevents recursion)');
+      }
+    } catch (_) { /* ignore */ }
+
+    // 找代理定义（含插件贡献的代理）
+    const agents = scanAgents(projectDir || null, getPluginScanRoots().agentDirs);
+    const agent = agents.find((a) => a.name === name);
+    if (!agent) return ToolResult.error('Subagent not found: ' + name);
+
+    if (!_runner) return ToolResult.error('Subagent executor not initialized');
+
+    try {
+      const text = await _runner({ agent, task, currentWindowId });
+      return ToolResult.success(text);
+    } catch (err: any) {
+      return ToolResult.error('Subagent execution failed: ' + err.message);
+    }
+  }
+}
+
+/** JsRunner 沙箱注入 */
+export function bootstrap(__call: any): void {
+  (globalThis as any).runAgent = async function (name: any, task: any) {
+    return await __call('runAgent', { name, task });
+  };
+}
+
+export { RunAgentTool };

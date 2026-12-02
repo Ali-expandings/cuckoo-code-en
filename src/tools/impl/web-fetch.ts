@@ -1,0 +1,204 @@
+import { Tool } from '../core/Tool.js';
+import type { ToolApiMeta } from '../core/Tool.js';
+import { ToolResult } from '../core/ToolResult.js';
+import TurndownService from 'turndown';
+import { gfm } from '@joplin/turndown-plugin-gfm';
+import { assertUrlAllowed } from '../../infra/ssrf-guard.js';
+
+// ========== D12：API 契约元数据（构建期生成 api.d.ts）==========
+export const apiMetas: ToolApiMeta[] = [
+  {
+    order: 12,
+    category: 'WebFetch',
+    name: 'webFetch',
+    doc: [
+      'Fetch HTTP(S) URL content and decode as text (HTML->Markdown), returning Fetched <url> (HTTP <status>) + body.',
+      'Truncated when exceeding about 20000 characters with a footer attached; use markdown links to indicate URLs when citing content.',
+    ].join('\n'),
+    params: 'url: string',
+    returns: 'Promise<string>',
+  },
+];
+
+// 内部固定上限，不暴露给模型
+const FETCH_TIMEOUT_MS = 15000;
+const FETCH_MAX_OUTPUT_CHARS = 20000;
+
+/**
+ * HTML → Markdown 转换器（对齐 dsh）。
+ * - atx 标题、fenced 代码块、- 列表
+ * - GFM 插件支持表格/删除线
+ * - 移除 script/style/noscript（不保留其文本）
+ */
+const turndown = new TurndownService({
+  headingStyle: 'atx',
+  codeBlockStyle: 'fenced',
+  bulletListMarker: '-',
+});
+turndown.use(gfm);
+turndown.remove(['script', 'style', 'noscript']);
+
+/**
+ * 对齐 dsh parseFetchArgs：url trim 非空。
+ */
+function parseFetchArgs(url: any): { url: string } {
+  if (typeof url !== 'string' || url.trim().length === 0) {
+    throw new Error('url must be a non-empty string');
+  }
+  return { url };
+}
+
+/**
+ * 对齐 dsh renderBody：根据 body kind 处理。
+ */
+function renderBody(kind: string, content: string): { text: string; sourceTruncated: boolean } {
+  // 注意：必须先"全文转 Markdown"，再截断。
+  // 若先截断原始 HTML：很多网站（如 Bing）头部有大段 <script>/<head>，
+  // 截断后全是脚本，turndown 移除 script/style 后正文为空（表现为"只返回标题"）。
+  if (kind === 'html') {
+    let md: string;
+    try {
+      md = turndown.turndown(content);
+    } catch (e) {
+      // 转换失败降级为原始 HTML
+      md = content;
+    }
+    const sliced = md.slice(0, FETCH_MAX_OUTPUT_CHARS);
+    return { text: sliced, sourceTruncated: sliced.length !== md.length };
+  }
+  // text
+  const sliced = content.slice(0, FETCH_MAX_OUTPUT_CHARS);
+  return { text: sliced, sourceTruncated: sliced.length !== content.length };
+}
+
+/**
+ * 对齐 dsh formatFetchOutput：
+ * Fetched <url> (HTTP <status>)
+
+<正文>
+ * 截断时加 footer。
+ */
+function formatFetchOutput(url: string, statusCode: number, bodyKind: string, bodyContent: string, truncated: boolean): string {
+  const rendered = renderBody(bodyKind, bodyContent);
+  const effectiveTruncated = truncated || rendered.sourceTruncated || rendered.text.length > FETCH_MAX_OUTPUT_CHARS;
+  const header = 'Fetched ' + url + ' (HTTP ' + statusCode + ')\n\n';
+  const footer = effectiveTruncated ? '\n\n(Content truncated. Fetch a more specific URL or section for the full text.)' : '';
+  let full = header + rendered.text + footer;
+  if (full.length > FETCH_MAX_OUTPUT_CHARS) {
+    full = full.slice(0, FETCH_MAX_OUTPUT_CHARS) + footer;
+  }
+  return full;
+}
+
+/**
+ * web_fetch 工具 - 对齐 dsh。
+ * 只接受 url 参数，返回转 Markdown 后的纯文本。
+ */
+class WebFetchTool extends Tool {
+  constructor() {
+    super(
+      'webFetch',
+      'Fetch the content of the specified HTTP(S) URL and decode it as text. HTML will be converted to Markdown (turndown + GFM). Returns plain text: Fetched <url> (HTTP <status>) + body. Content exceeding the limit (about 20000 characters) will be truncated with a footer attached. For security reasons, you can enable "Deny access to intranet addresses" in Settings (disabled by default).',
+      {
+        type: 'object',
+        properties: {
+          url: {
+            type: 'string',
+            description: 'The HTTP(S) URL to fetch'
+          }
+        },
+        required: ['url'],
+        additionalProperties: false
+      },
+      'webFetch(url)'
+    );
+  }
+
+  async execute(params: any): Promise<ToolResult> {
+    const { url, ssrfGuard } = params;
+
+    try {
+      const input = parseFetchArgs(url);
+
+      // 安全限制（**默认关闭**，需在设置里开启）：
+      // 仅 http/https，且拒绝内网/回环/链路本地/保留地址（防 SSRF）。
+      // 关闭时保留原行为（可访问任意 http/https URL，含本地项目）。
+      if (ssrfGuard === true) {
+        try {
+          await assertUrlAllowed(input.url);
+        } catch (e: any) {
+          return ToolResult.error(e.message);
+        }
+      } else {
+        // 未开启防护时，仍只允许 http/https（原行为）
+        const protocol = new URL(input.url).protocol;
+        if (protocol !== 'http:' && protocol !== 'https:') {
+          return ToolResult.error('Only the http/https protocols are supported');
+        }
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+      try {
+        const response = await fetch(input.url, {
+          method: 'GET',
+          signal: controller.signal,
+        });
+
+        // 流式读取，限制大小
+        const reader = response.body ? response.body.getReader() : null;
+        let receivedBytes = 0;
+        const chunks: Uint8Array[] = [];
+        let truncated = false;
+        const MAX_BYTES = 512000;
+
+        if (reader) {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            receivedBytes += value!.byteLength;
+            if (receivedBytes > MAX_BYTES) {
+              const remaining = MAX_BYTES - (receivedBytes - value!.byteLength);
+              if (remaining > 0) chunks.push(value!.slice(0, remaining));
+              truncated = true;
+              try { await reader.cancel(); } catch (_) {}
+              break;
+            }
+            chunks.push(value!);
+          }
+        }
+
+        clearTimeout(timeoutId);
+
+        const buffer = Buffer.concat(chunks.map(c => Buffer.from(c)));
+        const rawText = buffer.toString('utf8');
+
+        // 判断 body kind：content-type 含 html 则为 html，否则 text
+        const contentType = response.headers.get('content-type') || '';
+        const bodyKind = contentType.includes('text/html') || contentType.includes('application/xhtml') ? 'html' : 'text';
+
+        console.log('[WebFetchTool] Fetch finished:', input.url, 'HTTP', response.status, 'kind=' + bodyKind);
+
+        return ToolResult.success(formatFetchOutput(response.url || input.url, response.status, bodyKind, rawText, truncated));
+      } catch (err: any) {
+        clearTimeout(timeoutId);
+        if (err.name === 'AbortError') {
+          return ToolResult.error('Request timed out (over ' + FETCH_TIMEOUT_MS + 'ms)');
+        }
+        return ToolResult.error('Request failed: ' + err.message);
+      }
+    } catch (err: any) {
+      return ToolResult.error('web_fetch failed: ' + err.message);
+    }
+  }
+}
+
+/** JsRunner 沙箱注入：定义 globalThis.webFetch。 */
+export function bootstrap(__call: any): void {
+  (globalThis as any).webFetch = async function (url: any) {
+    return await __call('webFetch', { url: url });
+  };
+}
+
+export { WebFetchTool, parseFetchArgs, formatFetchOutput };

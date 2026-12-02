@@ -1,0 +1,22 @@
+            <!-- ===== 记忆 ===== -->
+            <div class="ck-tab" data-panel="memories">
+              <div class="ck-actions">
+                <button class="ck-btn ck-btn-anim" id="mem-add">
+                  <svg class="ck-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>New memory</span>
+                </button>
+                <button class="ck-icon-btn" id="mem-refresh" title="Refresh">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+              </div>
+              <div class="ck-actions" style="margin-bottom:8px">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+                  <input type="checkbox" id="mem-enabled" />
+                  <span>Enable memory feature (when closed, system prompts are not injected, tags are not captured, and calls are not available)</span>
+                </label>
+              </div>
+              <p class="ck-about-tip">Memories will be sent to the model along with the system prompt, allowing the AI to understand your habits (retained across projects).</p>
+              <div class="ck-list" id="mem-list">
+                <div class="ck-list-empty">Loading...</div>
+              </div>
+            </div>

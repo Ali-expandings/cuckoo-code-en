@@ -1,0 +1,96 @@
+            <!-- ===== 设置 ===== -->
+            <div class="ck-tab" data-panel="settings">
+              <div class="ck-card">
+                <div class="ck-set-group-title">Appearance</div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Theme</span>
+                  <select class="ck-set-input" id="st-theme-select">
+                    <option value="system">Follow system</option>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                  </select>
+                </div>
+              </div>
+              <div class="ck-card">
+                <div class="ck-set-group-title">Auto retry on failure</div>
+                <div class="ck-set-field ck-set-toggle">
+                  <span class="ck-set-key">Enable automatic retry</span>
+                  <label class="ck-switch">
+                    <input type="checkbox" id="st-retry-enabled" />
+                    <span class="ck-switch-track"></span>
+                  </label>
+                </div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Normal failure interval (seconds)</span>
+                  <div class="ck-set-inline">
+                    <input type="number" class="ck-set-input" id="st-retry-delay-min" min="0" step="1" />
+                    <span class="ck-set-sep">to</span>
+                    <input type="number" class="ck-set-input" id="st-retry-delay-max" min="0" step="1" />
+                  </div>
+                </div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">General failure retry count (negative = infinite)</span>
+                  <input type="number" class="ck-set-input" id="st-retry-count" step="1" />
+                </div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Frequent operation retry interval (seconds)</span>
+                  <input type="number" class="ck-set-input" id="st-retry-429-delay" min="0" step="1" />
+                </div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Frequent operation retry count (negative = infinite)</span>
+                  <input type="number" class="ck-set-input" id="st-retry-429-count" step="1" />
+                </div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Retry after AI response timeout (seconds)</span>
+                  <input type="number" class="ck-set-input" id="st-xhr-idle-timeout" min="0" step="1" />
+                </div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Timeout retry count (negative = infinite)</span>
+                  <input type="number" class="ck-set-input" id="st-watchdog-count" step="1" />
+                </div>
+              </div>
+
+              <div class="ck-card">
+                <div class="ck-set-group-title">Send delay</div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Delay range (seconds)</span>
+                  <div class="ck-set-inline">
+                    <input type="number" class="ck-set-input" id="st-send-delay-min" min="0" step="0.1" />
+                    <span class="ck-set-sep">to</span>
+                    <input type="number" class="ck-set-input" id="st-send-delay-max" min="0" step="0.1" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="ck-card">
+                <div class="ck-set-group-title">Attachment upload interval</div>
+                <div class="ck-set-field">
+                  <span class="ck-set-key">Upload check wait (seconds)</span>
+                  <div class="ck-set-inline">
+                    <input type="number" class="ck-set-input" id="st-attach-delay-min" min="0" step="0.1" />
+                    <span class="ck-set-sep">to</span>
+                    <input type="number" class="ck-set-input" id="st-attach-delay-max" min="0" step="0.1" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="ck-card">
+                <div class="ck-set-group-title">Network security</div>
+                <div class="ck-set-field ck-set-toggle">
+                  <span class="ck-set-key">Deny webFetch access to intranet/local addresses</span>
+                  <label class="ck-switch">
+                    <input type="checkbox" id="st-ssrf-guard" />
+                    <span class="ck-switch-track"></span>
+                  </label>
+                </div>
+                <p class="ck-about-tip">When enabled, webFetch will deny access to intranet, loopback, and reserved addresses (prevent SSRF). Disabled by default (local projects can be accessed).</p>
+              </div>
+
+              <div class="ck-actions">
+                <button class="ck-btn ck-btn-primary" id="st-save">Save Settings</button>
+                <button class="ck-btn ck-btn-secondary" id="st-reset">Restore defaults</button>
+                <button class="ck-icon-btn" id="st-refresh" title="Refresh (reload current settings)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+              </div>
+            </div>
