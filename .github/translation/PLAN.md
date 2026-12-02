@@ -8,7 +8,7 @@ The model translates short texts. It never sees, edits or runs code. Scripts do 
 ## 1. Index: what happens on every update
 | Step | Who | What | Passes when |
 |---|---|---|---|
-| 1 | GitHub, every 6 h | `check`: newest upstream release | tag is valid and not released here yet |
+| 1 | GitHub, every 3 h | `check`: newest upstream release | tag is valid and not released here yet |
 | 2 | script | `cli.mjs status`: collect every Chinese text outside comments | always |
 | 3 | **Gemini** | translate only texts missing from `i18n/memory.json`, 40 at a time, with `prompts/translate.md` | section 2 accepts every text |
 | 4 | script | `cli.mjs apply`: put English in, point updates at this repo, remove upstream workflows | files parse |

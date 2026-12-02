@@ -2,7 +2,7 @@ name: Release
 
 on:
   schedule:
-    - cron: '23 */6 * * *'
+    - cron: '41 */3 * * *'
   workflow_dispatch:
     inputs:
       tag:
@@ -207,8 +207,15 @@ jobs:
         shell: cmd
         working-directory: english
         run: |
-          call npm ci --no-audit --no-fund || exit /b 1
-          node scripts/fetch-runtime.mjs || exit /b 1
+          rem downloads from GitHub and npm sometimes fail for a moment: try 4 times
+          set n=0
+          :install
+          call npm ci --no-audit --no-fund && node scripts/fetch-runtime.mjs && goto built
+          set /a n+=1
+          if %n% geq 4 exit /b 1
+          timeout /t 30 /nobreak >nul
+          goto install
+          :built
           call npm run compile || exit /b 1
           call npx electron-builder ${{ matrix.args }} --publish never || exit /b 1
       - name: Build (macOS)
@@ -216,8 +223,10 @@ jobs:
         working-directory: english
         run: |
           set -euo pipefail
-          npm ci --no-audit --no-fund
-          node scripts/fetch-runtime.mjs
+          for i in 1 2 3 4; do  # downloads sometimes fail for a moment
+            npm ci --no-audit --no-fund && node scripts/fetch-runtime.mjs && break
+            [ "$i" = 4 ] && exit 1; sleep 30
+          done
           npm run compile
           npx electron-builder ${{ matrix.args }} --publish never
       - name: Start the app and look for Chinese
@@ -314,8 +323,8 @@ jobs:
           gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false --latest --notes-file notes.md
       - name: Free the cache
-        if: always()
-        run: gh cache list --key "installers-${{ github.run_id }}-" --json id --jq '.[].id' | xargs -r -n1 gh cache delete || true
+        if: success()
+        run: gh cache list --key "installers-" --json id --jq '.[].id' | xargs -r -n1 gh cache delete || true
 
   report:
     needs: [check, translate, test, build, publish]
